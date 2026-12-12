@@ -1,0 +1,21 @@
+2. What should cleaning.py contain?
+Id divide cleaning into these responsibilities:
+Missing values	Handle NaN values
+Duplicates	Remove duplicate records
+Data types	Convert incorrect types
+Text cleaning	Standardize strings
+Outliers	Detect and handle unusual values
+Validation	Check invalid values
+
+
+
+Let's start with the first responsibility: Missing values.
+
+Your task is to decide how to handle them.
+
+Remember:
+- Numerical columns: mean or median might be appropriate.
+- Categorical columns: mode might be appropriate.
+- Sometimes missing values should simply be removed.
+- Sometimes they should be left alone.
+First question: Should you always replace missing numerical values with the mean? Why or why not?

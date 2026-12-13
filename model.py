@@ -9,11 +9,16 @@ from sklearn.metrics import (
 )
 from sklearn.pipeline import Pipeline
 from sklearn.linear_model import LogisticRegression
-from config import binary_mapping,binary_columns,numerical_features
+from config import binary_mapping,binary_columns
 from sklearn.tree import DecisionTreeClassifier
 from sklearn.ensemble import RandomForestClassifier
 
 categorical_features = [
+    "gender",
+    "Partner",
+    "Dependents",
+    "PhoneService",
+    "PaperlessBilling",
     "MultipleLines",
     "InternetService",
     "OnlineSecurity",
@@ -24,6 +29,12 @@ categorical_features = [
     "StreamingMovies",
     "Contract",
     "PaymentMethod"
+]
+numerical_features = [
+    "SeniorCitizen",
+    "tenure",
+    "MonthlyCharges",
+    "TotalCharges"
 ]
 
 
@@ -38,9 +49,6 @@ y = df["Churn"]
 
 
 
-
-
-
 X_train, X_test, y_train, y_test = train_test_split(
     X,
     y,
@@ -49,14 +57,6 @@ X_train, X_test, y_train, y_test = train_test_split(
     stratify=y
 )
 
-#mapping binary to yes or no columns
-
-for col in binary_columns[:-1]:
-    df[col] = df[col].map(binary_mapping)
-
-df["gender"] = df["gender"].map({"Male": 1, "Female": 0})
-
-df["Churn"] = df["Churn"].map(binary_mapping)
 
 
 

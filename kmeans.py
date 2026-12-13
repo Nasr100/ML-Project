@@ -1,141 +1,56 @@
+"""
+Choose the number of clusters for K-Means using the elbow method (inertia)
+and silhouette score. Uses the same preprocessing as kmeans.py.
+Run from the project root:  python kmeans_k_selection.py
+"""
 import pandas as pd
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+from pathlib import Path
 from sklearn.cluster import KMeans
-from sklearn.pipeline import Pipeline
 from sklearn.compose import ColumnTransformer
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
+from sklearn.metrics import silhouette_score
 
-numerical_features = [
-    "gender",
-    "SeniorCitizen",
-    "Partner",
-    "Dependents",
-    "PhoneService",
-    "PaperlessBilling",
-    "tenure",
-    "MonthlyCharges",
-    "TotalCharges"
-]
-
-categorical_features = [
-    "MultipleLines",
-    "InternetService",
-    "OnlineSecurity",
-    "OnlineBackup",
-    "DeviceProtection",
-    "TechSupport",
-    "StreamingTV",
-    "StreamingMovies",
-    "Contract",
-    "PaymentMethod"
-]
-
-binary_columns = [
-    "Partner",
-    "Dependents",
-    "PhoneService",
-    "PaperlessBilling"
-]
-
-
+numerical_features = ["gender", "SeniorCitizen", "Partner", "Dependents", "PhoneService",
+                      "PaperlessBilling", "tenure", "MonthlyCharges", "TotalCharges"]
+categorical_features = ["MultipleLines", "InternetService", "OnlineSecurity", "OnlineBackup",
+                        "DeviceProtection", "TechSupport", "StreamingTV", "StreamingMovies",
+                        "Contract", "PaymentMethod"]
 
 df = pd.read_csv("data/cleaned.csv")
-df["gender"] = df["gender"].map({
-    "female": 0,
-    "male": 1
-})
+df["gender"] = df["gender"].map({"female": 0, "male": 1})
+for col in ["Partner", "Dependents", "PhoneService", "PaperlessBilling"]:
+    df[col] = df[col].map({"yes": 1, "no": 0})
+df["churn"] = (df["Churn"] == "yes").astype(int)
+X = df.drop(columns=["Churn", "churn", "customerID"])   # churn is NOT used for clustering
 
-for col in binary_columns:
-    df[col] = df[col].map({
-        "yes": 1,
-        "no": 0
-    })
-X = df.drop(columns=["Churn", "customerID"])
-
-
-preprocessor = ColumnTransformer(
-    transformers=[
-        ("num", StandardScaler(), numerical_features),
-        ("cat", OneHotEncoder(handle_unknown="ignore"), categorical_features)
-    ]
-)
-
-kmeans_model = Pipeline(steps=[
-    ("preprocessor", preprocessor),
-    ("clustering", KMeans(
-        n_clusters=4,
-        random_state=42,
-        n_init=10
-    ))
+prep = ColumnTransformer([
+    ("num", StandardScaler(), numerical_features),
+    ("cat", OneHotEncoder(handle_unknown="ignore"), categorical_features),
 ])
+Xt = prep.fit_transform(X)
 
+rows = []
+for k in range(2, 9):
+    km = KMeans(n_clusters=k, random_state=42, n_init=10).fit(Xt)
+    sil = silhouette_score(Xt, km.labels_, sample_size=5000, random_state=42)
+    churn = df.groupby(km.labels_)["churn"].mean()
+    rows.append({"k": k, "inertia": km.inertia_, "silhouette": sil,
+                 "min_cluster_size": int(pd.Series(km.labels_).value_counts().min()),
+                 "churn_rate_spread": churn.max() - churn.min()})
+res = pd.DataFrame(rows)
+print(res.round(3).to_string(index=False))
 
-print(df[numerical_features].dtypes)
-print(df[numerical_features].head())
+Path("data/model").mkdir(parents=True, exist_ok=True)
+Path("figures/k-means").mkdir(parents=True, exist_ok=True)
+res.to_csv("data/model/kmeans_k_selection.csv", index=False)
 
-
-clusters = kmeans_model.fit_predict(X)
-
-cluster_data = df.copy()
-cluster_data["Cluster"] = clusters
-cluster_data["Churn"] = cluster_data["Churn"].map({
-    "no": 0,
-    "yes": 1
-})
-cluster_report = cluster_data.groupby("Cluster").agg(
-    Customers=("Cluster", "count"),
-    Churn_Rate=("Churn", "mean")
-)
-
-cluster_report["Churn_Rate"] *= 100
-
-print(cluster_report)
-
-cluster_characteristics = cluster_data.groupby("Cluster").agg({
-    "tenure": "mean",
-    "MonthlyCharges": "mean",
-    "TotalCharges": "mean",
-    "Churn": "mean"
-})
-
-print(cluster_characteristics)
-import matplotlib.pyplot as plt
-
-cluster_means = cluster_data.groupby("Cluster").agg({
-    "tenure": "mean",
-    "MonthlyCharges": "mean",
-    "TotalCharges": "mean",
-    "Churn": "mean"
-})
-
-cluster_means["Churn"] *= 100
-
-fig, axes = plt.subplots(2, 2, figsize=(12, 8))
-
-# Average tenure
-cluster_means["tenure"].plot(
-    kind="bar", ax=axes[0, 0], title="Average Tenure"
-)
-
-# Average monthly charges
-cluster_means["MonthlyCharges"].plot(
-    kind="bar", ax=axes[0, 1], title="Average Monthly Charges"
-)
-
-# Average total charges
-cluster_means["TotalCharges"].plot(
-    kind="bar", ax=axes[1, 0], title="Average Total Charges"
-)
-
-# Churn rate
-cluster_means["Churn"].plot(
-    kind="bar", ax=axes[1, 1], title="Churn Rate (%)"
-)
-
-for ax in axes.flat:
-    ax.set_xlabel("Cluster")
-    ax.set_ylabel("Average Value")
-    ax.tick_params(axis="x", rotation=0)
-
+fig, ax = plt.subplots(1, 2, figsize=(11, 4))
+ax[0].plot(res.k, res.inertia, "o-"); ax[0].set(title="Elbow method", xlabel="k", ylabel="Inertia")
+ax[1].plot(res.k, res.silhouette, "o-", color="tab:orange")
+ax[1].set(title="Silhouette score (higher = better separated)", xlabel="k", ylabel="Silhouette")
+for a in ax: a.set_xticks(res.k)
 plt.tight_layout()
-plt.savefig(f"figures/K-means/K-means.png", dpi=300)
-plt.show()
+plt.savefig("figures/k-means/k_selection.png", dpi=200)

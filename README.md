@@ -41,18 +41,23 @@ ML-Project-main/
 │   │   └── inspection_after_columns.csv
 │   ├── validation/
 │   │   └── validation_report.csv
-│   └── EDA/
-│       ├── target_distribution.csv
-│       ├── categorical/
-│       └── numerical/
+│   ├── EDA/
+│   │   ├── target_distribution.csv
+│   │   ├── categorical/
+│   │   └── numerical/
+│   └── model/
+│       ├── model_results.csv
+│       └── kmeans_k_selection.csv
 ├── figures/
 │   ├── EDA plots
+│   ├── model/
 │   └── k-means/
 ├── cleaning.py
 ├── config.py
 ├── eda.py
 ├── inspection.py
 ├── kmeans.py
+├── kmeans_k_selection.py
 ├── main.py
 ├── model.py
 ├── standardization.py
@@ -60,6 +65,7 @@ ML-Project-main/
 ├── validation.py
 ├── validators.py
 ├── EDA_COMMENTS.md
+├── PROJECT_REPORT.md
 └── README.md
 ```
 
@@ -95,7 +101,7 @@ This script trains and evaluates three classifiers:
 - Decision Tree
 - Random Forest
 
-It uses an 80/20 train-test split with stratification and a preprocessing pipeline. Numerical features are scaled with `StandardScaler`; categorical features are encoded with `OneHotEncoder`.
+It uses a stratified 80/20 split and a preprocessing pipeline (`StandardScaler` for numerical features, `OneHotEncoder` for categorical features). Hyperparameters and the decision threshold are selected with cross-validation on the training set only; the test set is used once for final evaluation. Results are saved to `data/model/` and `figures/model/`. It takes about a minute to run.
 
 ### 3. Customer segmentation
 
@@ -103,7 +109,7 @@ It uses an 80/20 train-test split with stratification and a preprocessing pipeli
 python kmeans.py
 ```
 
-This script applies K-Means clustering with four clusters. It excludes both `customerID` and `Churn` from the clustering inputs. After assigning clusters, it examines the churn rate and average numerical characteristics of each cluster. Churn is used only to describe the resulting clusters, not to create them.
+This script applies K-Means clustering with four clusters. It excludes both `customerID` and `Churn` from the clustering inputs. To see how the number of clusters was chosen, run `python kmeans_k_selection.py`. After assigning clusters, it examines the churn rate and average numerical characteristics of each cluster. Churn is used only to describe the resulting clusters, not to create them.
 
 ## Data cleaning and validation
 
@@ -162,39 +168,74 @@ The EDA findings are descriptive associations. They do not establish that a feat
 
 ### Features and preprocessing
 
-- **Target:** `Churn`
+- **Target:** `Churn` (`yes` = positive class, encoded as 1)
 - **Excluded identifier:** `customerID`
 - **Numerical features:** `SeniorCitizen`, `tenure`, `MonthlyCharges`, `TotalCharges`
 - **Categorical features:** `gender`, `Partner`, `Dependents`, `PhoneService`, `PaperlessBilling`, `MultipleLines`, `InternetService`, `OnlineSecurity`, `OnlineBackup`, `DeviceProtection`, `TechSupport`, `StreamingTV`, `StreamingMovies`, `Contract`, `PaymentMethod`
 
-The data is split using `train_test_split` with `test_size=0.2`, `random_state=42`, and `stratify=y`. The preprocessing and classifier are combined in scikit-learn pipelines.
+The data is split 80/20 with `train_test_split` (`random_state=42`, `stratify=y`). Preprocessing and classifier are combined in one scikit-learn `Pipeline`, so scaling and encoding are fitted on training data only.
 
-### Latest reported model comparison
+### Evaluation procedure
 
-The following results are from the latest evaluation shared for this project, using the same stratified test split and a 0.5 classification threshold:
+1. **Tuning:** hyperparameters are tuned with 5-fold stratified cross-validation on the **training set only**, scoring ROC-AUC.
+2. **Threshold:** the decision threshold is chosen from out-of-fold predictions on the **training set** (the value that maximizes churn-class F1). The test set is not used to choose it.
+3. **Final evaluation:** the test set is used once, at the end, at both the default 0.5 threshold and the chosen threshold.
 
-| Model | Accuracy | Churn precision | Churn recall | Churn F1-score |
+Selected hyperparameters: Logistic Regression `C=10`; Decision Tree `max_depth=5`, `min_samples_leaf=60`; Random Forest `n_estimators=300`, `max_depth=8`, `min_samples_leaf=10`.
+
+### Results (test set, 1,409 customers, 374 churners)
+
+**Threshold-independent metrics**
+
+| Model | CV ROC-AUC (train) | Test ROC-AUC | Test PR-AUC |
+|---|---:|---:|---:|
+| Logistic Regression | 0.846 | 0.841 | 0.628 |
+| Decision Tree (pruned) | 0.832 | 0.829 | 0.620 |
+| Random Forest | 0.848 | 0.843 | 0.654 |
+
+**Default threshold (0.5)**
+
+| Model | Accuracy | Churn precision | Churn recall | Churn F1 |
 |---|---:|---:|---:|---:|
-| Logistic Regression | 74.95% | 0.52 | 0.75 | **0.62** |
-| Decision Tree | 72.18% | 0.48 | 0.51 | 0.49 |
-| Random Forest | **75.09%** | 0.52 | 0.74 | 0.61 |
+| Logistic Regression | 80.5% | 0.66 | 0.56 | 0.60 |
+| Decision Tree | 79.6% | 0.64 | 0.52 | 0.58 |
+| Random Forest | 80.6% | 0.68 | 0.51 | 0.58 |
 
-For this project, the positive class is `yes` (customers who churn).
+**Threshold chosen on training data (about 0.31-0.34)**
 
-Logistic Regression is a reasonable choice when the priority is identifying customers who may churn: it has the highest churn recall and churn F1-score among these three reported runs. Random Forest has a marginally higher overall accuracy, but its churn recall and F1-score are slightly lower. The difference in accuracy is very small.
+| Model | Threshold | Accuracy | Churn precision | Churn recall | Churn F1 |
+|---|---:|---:|---:|---:|---:|
+| Logistic Regression | 0.31 | 75.1% | 0.52 | 0.74 | 0.61 |
+| Decision Tree | 0.34 | 75.5% | 0.53 | 0.74 | 0.62 |
+| Random Forest | 0.31 | 76.4% | 0.54 | 0.77 | **0.63** |
 
-#### Logistic Regression confusion matrix
+**Interpretation.** The three models perform very similarly. Random Forest is marginally ahead on PR-AUC and on F1 at the chosen threshold, and Logistic Regression is marginally ahead of the Decision Tree, but the differences are small and the test set contains only 374 churners, so the project does not claim that any one model is significantly better. Logistic Regression is the simplest and easiest to explain; Random Forest is slightly stronger on the ranking metrics. Tuning mattered more than model choice: the Decision Tree is competitive once its depth is limited.
 
-Rows represent actual classes and columns represent predicted classes, in the order `no`, `yes`:
+**Threshold trade-off.** Lowering the threshold from 0.5 to about 0.31 raises churn recall from roughly 0.51-0.56 to 0.74-0.77, but lowers precision to about 0.52-0.54 and accuracy to about 75-76%. In other words, the model catches more churners but roughly half of the customers it flags would have stayed. The right threshold depends on the relative cost of missing a churner versus contacting a loyal customer, which the dataset does not specify.
+
+#### Confusion matrices at the chosen threshold
+
+Rows are actual classes and columns are predicted classes, in the order `no`, `yes`.
+
+Logistic Regression (threshold 0.31):
 
 |  | Predicted no | Predicted yes |
 |---|---:|---:|
-| Actual no | 774 | 261 |
-| Actual yes | 92 | 282 |
+| Actual no | 781 | 254 |
+| Actual yes | 97 | 277 |
 
-The model correctly identified 282 churn cases and missed 92 churn cases. It also flagged 261 customers as likely to churn who were actually in the `no` class.
+Random Forest (threshold 0.31):
 
-**Reproducibility note:** In the supplied `model.py` file, the Logistic Regression and Random Forest probability thresholds are currently set to `0.3`, while the results documented above are from the latest run at `0.5`. To reproduce the comparison table exactly, set both thresholds in `model.py` to `0.5` before running it. The Decision Tree uses its default prediction threshold.
+|  | Predicted no | Predicted yes |
+|---|---:|---:|
+| Actual no | 787 | 248 |
+| Actual yes | 85 | 289 |
+
+### Which features matter
+
+Random Forest importances are highest for `tenure`, month-to-month contract, `TotalCharges`, and the absence of tech support and online security, which agrees with the EDA. Logistic Regression coefficients (fiber-optic internet increases churn odds; longer tenure, DSL and longer contracts decrease them) are consistent, but they should be read cautiously: `tenure`, `MonthlyCharges` and `TotalCharges` are correlated, and the "no internet service" level is repeated across six columns, so individual coefficients are not clean causal effects. Plots are saved in `figures/model/`.
+
+**Reproducibility note:** results were produced with scikit-learn 1.9.1 and `random_state=42`. Other library versions may give slightly different numbers. Running `python model.py` also writes `data/model/model_results.csv` and the figures in `figures/model/`.
 
 ## Unsupervised learning: K-Means
 
@@ -205,6 +246,22 @@ K-Means is used to group customers according to similarities in their available 
 - Numerical features are scaled.
 - Categorical features are one-hot encoded.
 - The current experiment uses `n_clusters=4`, `random_state=42`, and `n_init=10`.
+
+### Choosing the number of clusters
+
+`kmeans_k_selection.py` evaluates k = 2 to 8 using inertia (elbow method) and the silhouette score, with the same preprocessing as `kmeans.py`.
+
+| k | Inertia | Silhouette |
+|---:|---:|---:|
+| 2 | 88,608 | 0.199 |
+| 3 | 74,888 | 0.203 |
+| **4** | 66,644 | **0.223** |
+| 5 | 62,357 | 0.209 |
+| 6 | 59,551 | 0.190 |
+| 7 | 57,046 | 0.168 |
+| 8 | 55,104 | 0.159 |
+
+The silhouette score is highest at k=4, which is why four clusters are used. The inertia curve shows no sharp elbow. A silhouette of about 0.22 indicates that the clusters overlap considerably, so they should be read as rough customer profiles rather than sharply separated groups. The plot is saved as `figures/k-means/k_selection.png`.
 
 After clustering, churn is compared across clusters to help interpret the segments. This post-clustering comparison does not mean churn was used to train K-Means.
 
@@ -221,12 +278,12 @@ Cluster 1 has the highest observed churn rate and the shortest average tenure. C
 
 ## Limitations and possible future improvements
 
-- Evaluate models with cross-validation in addition to a single train-test split.
-- Tune model hyperparameters using training data and keep the test set for final evaluation.
-- Examine precision-recall trade-offs and choose a classification threshold based on the project's business objective.
-- Investigate feature importance or model interpretation methods.
-- Evaluate clustering choices (including the number of clusters) more systematically.
-- Treat EDA patterns and cluster differences as associations, not causal conclusions.
+- Results come from one stratified train-test split; the test set has only 374 churners, so small differences between models are not statistically meaningful. Repeated cross-validation or confidence intervals would quantify this.
+- The threshold was chosen to maximize F1, not from a business cost model. A cost-based threshold (cost of a missed churner versus cost of a retention offer) would be more appropriate in practice.
+- Only a small hyperparameter grid was searched; other models (e.g. gradient boosting) and class weighting were not compared.
+- Tenure, monthly charges and total charges are correlated, and "no internet service" is repeated across several columns, which limits how far individual coefficients can be interpreted.
+- K-Means clusters overlap (silhouette about 0.22), and the number of clusters was chosen with only two criteria.
+- EDA patterns, feature importances and cluster differences are associations, not causal conclusions.
 
 ## Main files
 
@@ -240,6 +297,8 @@ Cluster 1 has the highest observed churn rate and the shortest average tenure. C
 | `validators.py` | Contains reusable validation functions |
 | `validation.py` | Applies validation rules and creates a report |
 | `eda.py` | Creates EDA summaries and plots |
-| `model.py` | Trains and evaluates classification models |
+| `model.py` | Tunes, trains and evaluates classification models (cross-validation, threshold selection, AUC, feature importance) |
 | `kmeans.py` | Performs customer clustering and cluster analysis |
+| `kmeans_k_selection.py` | Compares k = 2 to 8 with inertia and silhouette score |
 | `EDA_COMMENTS.md` | Records written EDA observations |
+| `PROJECT_REPORT.md` | Full written report |

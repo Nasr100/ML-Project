@@ -1,166 +1,186 @@
+
+import numpy as np
 import pandas as pd
-from sklearn.model_selection import train_test_split
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+from pathlib import Path
+
+from sklearn.model_selection import (
+    train_test_split, StratifiedKFold, GridSearchCV, cross_val_predict
+)
 from sklearn.compose import ColumnTransformer
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
-from sklearn.metrics import (
-    accuracy_score,
-    classification_report,
-    confusion_matrix
-)
 from sklearn.pipeline import Pipeline
 from sklearn.linear_model import LogisticRegression
-from config import binary_mapping,binary_columns
 from sklearn.tree import DecisionTreeClassifier
 from sklearn.ensemble import RandomForestClassifier
+from sklearn.metrics import (
+    accuracy_score, precision_score, recall_score, f1_score,
+    roc_auc_score, average_precision_score, confusion_matrix, roc_curve,
+    precision_recall_curve,
+)
+
+RANDOM_STATE = 42
 
 categorical_features = [
-    "gender",
-    "Partner",
-    "Dependents",
-    "PhoneService",
-    "PaperlessBilling",
-    "MultipleLines",
-    "InternetService",
-    "OnlineSecurity",
-    "OnlineBackup",
-    "DeviceProtection",
-    "TechSupport",
-    "StreamingTV",
-    "StreamingMovies",
-    "Contract",
-    "PaymentMethod"
+    "gender", "Partner", "Dependents", "PhoneService", "PaperlessBilling",
+    "MultipleLines", "InternetService", "OnlineSecurity", "OnlineBackup",
+    "DeviceProtection", "TechSupport", "StreamingTV", "StreamingMovies",
+    "Contract", "PaymentMethod",
 ]
-numerical_features = [
-    "SeniorCitizen",
-    "tenure",
-    "MonthlyCharges",
-    "TotalCharges"
-]
+numerical_features = ["SeniorCitizen", "tenure", "MonthlyCharges", "TotalCharges"]
 
-
+# ------------------------------------------------------------------ data
 df = pd.read_csv("data/cleaned.csv")
-
-# Remove the customer ID because it doesn't help predict churn
-X = df.drop(columns=["Churn", "customerID"])
-
-# Target
-y = df["Churn"]
-
-
-
+X = df.drop(columns=["Churn", "customerID"])  # customerID is an identifier, not a feature
+y = (df["Churn"] == "yes").astype(int)         # 1 = churn (positive class)
 
 X_train, X_test, y_train, y_test = train_test_split(
-    X,
-    y,
-    test_size=0.2,
-    random_state=42,
-    stratify=y
+    X, y, test_size=0.2, random_state=RANDOM_STATE, stratify=y
 )
 
-
-
-
-
-preprocessor = ColumnTransformer(
-    transformers=[
-        ("num", StandardScaler(), numerical_features),
-        ("cat", OneHotEncoder(handle_unknown="ignore"), categorical_features)
-    ]
-)
-
-
-###################################LOGISTIC REGRESSION#############################
-model = Pipeline(steps=[
-    ("preprocessor", preprocessor),
-    ("classifier", LogisticRegression(max_iter=1000))
+preprocessor = ColumnTransformer([
+    ("num", StandardScaler(), numerical_features),
+    ("cat", OneHotEncoder(handle_unknown="ignore"), categorical_features),
 ])
 
-model.fit(X_train, y_train)
+cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=RANDOM_STATE)
 
-# y_pred = model.predict(X_test)
-y_prob = model.predict_proba(X_test)[:, 1]
-
-threshold = 0.3
-
-y_pred = (y_prob >= threshold).astype(int)
-y_pred = pd.Series(y_pred, index=y_test.index).map({
-    0: "no",
-    1: "yes"
-})
-print("Logistical Regression")
-
-print("Accuracy:", accuracy_score(y_test, y_pred))
-
-print("\nClassification Report:")
-print(classification_report(y_test, y_pred))
-
-print("\nConfusion Matrix:")
-print(confusion_matrix(y_test, y_pred))
-
-
-
-###################################Decision Tree#############################
-dt_model = Pipeline(steps=[
-    ("preprocessor", preprocessor),
-    ("classifier", DecisionTreeClassifier(
-        random_state=42
-    ))
-])
-
-dt_model.fit(X_train, y_train)
-
-dt_pred = dt_model.predict(X_test)
+# ------------------------------------------------------------------ models
+# Each entry: (pipeline, param grid for tuning on the training set)
+candidates = {
+    "Logistic Regression": (
+        Pipeline([("prep", preprocessor),
+                  ("clf", LogisticRegression(max_iter=1000))]),
+        {"clf__C": [0.01, 0.1, 1, 10]},
+    ),
+    # An unpruned tree memorises the training data, so depth/leaf size are tuned.
+    "Decision Tree": (
+        Pipeline([("prep", preprocessor),
+                  ("clf", DecisionTreeClassifier(random_state=RANDOM_STATE))]),
+        {"clf__max_depth": [3, 4, 5, 7, 10],
+         "clf__min_samples_leaf": [10, 30, 60]},
+    ),
+    "Random Forest": (
+        Pipeline([("prep", preprocessor),
+                  ("clf", RandomForestClassifier(n_estimators=300,
+                                                 random_state=RANDOM_STATE,
+                                                 n_jobs=-1))]),
+        {"clf__max_depth": [5, 8, 12, None],
+         "clf__min_samples_leaf": [1, 5, 10]},
+    ),
+}
 
 
-print("DECISION TREE")
-print("Accuracy:", accuracy_score(y_test, dt_pred))
-
-print("\nClassification Report:")
-print(classification_report(y_test, dt_pred))
-
-print("\nConfusion Matrix:")
-print(confusion_matrix(y_test, dt_pred))
+def best_f1_threshold(y_true, prob):
+    """Threshold that maximises churn-class F1 (used on TRAINING out-of-fold probs)."""
+    thresholds = np.arange(0.10, 0.91, 0.01)
+    scores = [f1_score(y_true, (prob >= t).astype(int)) for t in thresholds]
+    return float(thresholds[int(np.argmax(scores))])
 
 
-##################################Rondom forest########################
-rf_model = Pipeline(steps=[
-    ("preprocessor", preprocessor),
-    ("classifier", RandomForestClassifier(
-        n_estimators=100,
-        random_state=42
-    ))
-])
-
-rf_model.fit(X_train, y_train)
-
-rf_pred = rf_model.predict(X_test)
-rf_prob = rf_model.predict_proba(X_test)[:, 1]
-
-rf_pred = (rf_prob >= 0.3).astype(int)
-rf_pred = pd.Series(rf_pred, index=y_test.index).map({
-    0: "no",
-    1: "yes"
-})
-print("RANDOM FOREST")
-print("Accuracy:", accuracy_score(y_test, rf_pred))
-
-print("\nClassification Report:")
-print(classification_report(y_test, rf_pred))
-
-print("\nConfusion Matrix:")
-print(confusion_matrix(y_test, rf_pred))
+def metrics_row(y_true, prob, t):
+    pred = (prob >= t).astype(int)
+    return {
+        "threshold": round(t, 2),
+        "accuracy": accuracy_score(y_true, pred),
+        "precision": precision_score(y_true, pred),
+        "recall": recall_score(y_true, pred),
+        "f1": f1_score(y_true, pred),
+    }
 
 
+results, fitted, test_probs = [], {}, {}
 
-#########################for better tuning###########################
-# for threshold in [0.2, 0.3, 0.4, 0.5, 0.6]:
-#     y_pred = (y_prob >= threshold).astype(int)
+for name, (pipe, grid) in candidates.items():
+    # 1) tune on training data only
+    search = GridSearchCV(pipe, grid, cv=cv, scoring="roc_auc", n_jobs=-1)
+    search.fit(X_train, y_train)
+    best = search.best_estimator_
+    fitted[name] = best
 
-#     print(f"\nThreshold: {threshold}")
-#     print(classification_report(
-#         y_test,
-#         pd.Series(y_pred, index=y_test.index).map({
-#             0: "no",
-#             1: "yes"
-#         })
-#     ))
+    # 2) choose threshold from out-of-fold TRAIN probabilities
+    oof_prob = cross_val_predict(best, X_train, y_train, cv=cv,
+                                 method="predict_proba")[:, 1]
+    t_star = best_f1_threshold(y_train, oof_prob)
+
+    # 3) single, final look at the test set
+    prob = best.predict_proba(X_test)[:, 1]
+    test_probs[name] = prob
+
+    print("=" * 70)
+    print(name)
+    print("Best params (CV on train):", search.best_params_)
+    print(f"CV ROC-AUC (train, 5-fold): {search.best_score_:.3f}")
+    print(f"Threshold chosen on train out-of-fold predictions: {t_star:.2f}")
+    print(f"TEST ROC-AUC: {roc_auc_score(y_test, prob):.3f}   "
+          f"TEST PR-AUC: {average_precision_score(y_test, prob):.3f}")
+
+    for label, t in [("0.50", 0.5), (f"{t_star:.2f} (chosen)", t_star)]:
+        row = metrics_row(y_test, prob, t)
+        print(f"\n  Threshold {label}:")
+        print(f"    accuracy {row['accuracy']:.3f} | precision {row['precision']:.2f} | "
+              f"recall {row['recall']:.2f} | F1 {row['f1']:.2f}")
+        print("    confusion matrix [[TN FP] [FN TP]]:",
+              confusion_matrix(y_test, (prob >= t).astype(int)).tolist())
+        results.append({"model": name, "cv_auc": search.best_score_,
+                        "test_auc": roc_auc_score(y_test, prob),
+                        "test_pr_auc": average_precision_score(y_test, prob),
+                        **row, "label": label})
+
+summary = pd.DataFrame(results)
+print("\n" + "=" * 70)
+print("SUMMARY")
+print(summary.round(3).to_string(index=False))
+
+Path("data/model").mkdir(parents=True, exist_ok=True)
+Path("figures/model").mkdir(parents=True, exist_ok=True)
+summary.to_csv("data/model/model_results.csv", index=False)
+
+# ------------------------------------------------------------------ figures
+# ROC and precision-recall curves (threshold-independent comparison)
+fig, ax = plt.subplots(1, 2, figsize=(12, 5))
+for name, prob in test_probs.items():
+    fpr, tpr, _ = roc_curve(y_test, prob)
+    ax[0].plot(fpr, tpr, label=f"{name} (AUC {roc_auc_score(y_test, prob):.2f})")
+    p, r, _ = precision_recall_curve(y_test, prob)
+    ax[1].plot(r, p, label=f"{name} (AP {average_precision_score(y_test, prob):.2f})")
+ax[0].plot([0, 1], [0, 1], "k--", alpha=0.4)
+ax[0].set(title="ROC curve (test set)", xlabel="False positive rate", ylabel="True positive rate")
+ax[1].axhline(y_test.mean(), color="k", ls="--", alpha=0.4)
+ax[1].set(title="Precision-recall curve (test set)", xlabel="Recall", ylabel="Precision")
+ax[0].legend(); ax[1].legend()
+plt.tight_layout()
+plt.savefig("figures/model/roc_pr_curves.png", dpi=200)
+plt.close()
+
+# Logistic Regression coefficients: which features push churn up or down
+lr = fitted["Logistic Regression"]
+names = lr.named_steps["prep"].get_feature_names_out()
+coefs = pd.Series(lr.named_steps["clf"].coef_[0], index=names).sort_values()
+top = pd.concat([coefs.head(10), coefs.tail(10)])
+top.index = [n.replace("num__", "").replace("cat__", "") for n in top.index]
+plt.figure(figsize=(8, 7))
+top.plot(kind="barh", color=["tab:green" if v < 0 else "tab:red" for v in top])
+plt.title("Logistic Regression: strongest coefficients\n(red = raises churn odds, green = lowers)")
+plt.tight_layout()
+plt.savefig("figures/model/lr_coefficients.png", dpi=200)
+plt.close()
+print("\nLR coefficients (top 5 up / down):")
+print(coefs.tail(5).round(2).to_string())
+print(coefs.head(5).round(2).to_string())
+
+# Random Forest feature importance
+rf = fitted["Random Forest"]
+imp = pd.Series(rf.named_steps["clf"].feature_importances_,
+                index=rf.named_steps["prep"].get_feature_names_out()).sort_values()
+imp.index = [n.replace("num__", "").replace("cat__", "") for n in imp.index]
+plt.figure(figsize=(8, 7))
+imp.tail(15).plot(kind="barh")
+plt.title("Random Forest: top 15 feature importances")
+plt.tight_layout()
+plt.savefig("figures/model/rf_importance.png", dpi=200)
+plt.close()
+print("\nRF top 5 importances:")
+print(imp.tail(5).round(3).to_string())

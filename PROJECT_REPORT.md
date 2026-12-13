@@ -102,7 +102,7 @@ The EDA notes report higher churn among customers using electronic checks and mo
 
 Numerical features are summarized by churn class and visualized with boxplots. The analyzed features include tenure, monthly charges, and total charges.
 
-The EDA notes indicate that customers who churn tend to have higher median monthly charges than customers who stay. The plots and CSV summaries are saved in the `figures/` and `data/EDA/` directories.
+The EDA notes indicate that customers who churn tend to have higher median monthly charges than customers who stay. Tenure is the strongest numerical signal: the median tenure is 10 months for customers who churn versus 38 months for those who stay. The plots and CSV summaries are saved in the `figures/` and `data/EDA/` directories.
 
 ## 7. Supervised machine learning
 
@@ -127,32 +127,69 @@ Three classification algorithms are compared:
 2. Decision Tree
 3. Random Forest
 
-### 7.3 Evaluation results
+### 7.3 Evaluation procedure
 
-The following table records the latest evaluation results shared for this project. The models use the same stratified test split and a 0.5 classification threshold.
+To avoid using the test set for model selection, the evaluation follows this order:
 
-| Model | Accuracy | Precision (churn) | Recall (churn) | F1-score (churn) |
+1. Hyperparameters are tuned with 5-fold stratified cross-validation on the training set only, scoring ROC-AUC. The selected settings are Logistic Regression `C=10`; Decision Tree `max_depth=5`, `min_samples_leaf=60`; Random Forest `n_estimators=300`, `max_depth=8`, `min_samples_leaf=10`.
+2. The classification threshold is chosen from out-of-fold predictions on the training set, as the value that maximizes churn-class F1.
+3. The test set (1,409 customers, 374 of whom churned) is used once, at the end, at both the default 0.5 threshold and the chosen threshold.
+
+The decision tree's depth is limited because an unrestricted tree memorizes the training data and generalizes poorly.
+
+### 7.4 Evaluation results
+
+**Threshold-independent metrics**
+
+| Model | CV ROC-AUC (train) | Test ROC-AUC | Test PR-AUC |
+|---|---:|---:|---:|
+| Logistic Regression | 0.846 | 0.841 | 0.628 |
+| Decision Tree | 0.832 | 0.829 | 0.620 |
+| Random Forest | 0.848 | 0.843 | 0.654 |
+
+**Default threshold (0.5)**
+
+| Model | Accuracy | Precision (churn) | Recall (churn) | F1 (churn) |
 |---|---:|---:|---:|---:|
-| Logistic Regression | 74.95% | 0.52 | 0.75 | **0.62** |
-| Decision Tree | 72.18% | 0.48 | 0.51 | 0.49 |
-| Random Forest | **75.09%** | 0.52 | 0.74 | 0.61 |
+| Logistic Regression | 80.5% | 0.66 | 0.56 | 0.60 |
+| Decision Tree | 79.6% | 0.64 | 0.52 | 0.58 |
+| Random Forest | 80.6% | 0.68 | 0.51 | 0.58 |
 
-The `yes` class is treated as the positive churn class.
+**Threshold chosen on training data**
 
-Logistic Regression obtains the highest churn recall and churn F1-score among the three reported models. It identifies a larger proportion of actual churn cases than the other two models in these runs. Random Forest has the highest overall accuracy, but its accuracy is only marginally higher than Logistic Regression's. Decision Tree has the lowest scores in this comparison.
+| Model | Threshold | Accuracy | Precision (churn) | Recall (churn) | F1 (churn) |
+|---|---:|---:|---:|---:|---:|
+| Logistic Regression | 0.31 | 75.1% | 0.52 | 0.74 | 0.61 |
+| Decision Tree | 0.34 | 75.5% | 0.53 | 0.74 | 0.62 |
+| Random Forest | 0.31 | 76.4% | 0.54 | 0.77 | **0.63** |
 
-### 7.4 Logistic Regression confusion matrix
+The `yes` class is the positive (churn) class. Accuracy is highest at the 0.5 threshold, but at that threshold the models identify only about half of the churners (recall 0.51-0.56). Lowering the threshold trades accuracy and precision for recall.
+
+The three models perform similarly. Random Forest is slightly ahead on PR-AUC and on F1 at the chosen threshold, but the differences are small relative to the uncertainty of a test set with 374 churners, so no model is claimed to be significantly better. Tuning mattered more than the choice of algorithm: the pruned Decision Tree reaches a test ROC-AUC of 0.83.
+
+### 7.5 Confusion matrices at the chosen threshold
+
+Logistic Regression (threshold 0.31):
 
 | Actual class | Predicted no | Predicted yes |
 |---|---:|---:|
-| No | 774 | 261 |
-| Yes | 92 | 282 |
+| No | 781 | 254 |
+| Yes | 97 | 277 |
 
-The Logistic Regression model correctly predicts 774 non-churning customers and 282 churning customers. It incorrectly predicts churn for 261 customers who did not churn, and misses 92 customers who did churn.
+Random Forest (threshold 0.31):
 
-The results show a trade-off: the model catches many churn cases, but also produces false positive churn predictions. The choice of threshold should depend on the relative cost of missing a customer who will churn versus contacting a customer who would have stayed.
+| Actual class | Predicted no | Predicted yes |
+|---|---:|---:|
+| No | 787 | 248 |
+| Yes | 85 | 289 |
 
-**Implementation consistency note:** The supplied copy of `model.py` currently sets the probability thresholds for Logistic Regression and Random Forest to `0.3`. The evaluation results above are from the latest reported run at `0.5`. Set both threshold values in the script to `0.5` if the script is to reproduce the results in this section. The Decision Tree uses its default classifier predictions.
+Logistic Regression catches 277 of 374 churners and misses 97, while flagging 254 customers who would have stayed. Random Forest catches 289 and misses 85, with 248 false alarms. Both show the same trade-off, and the preferred threshold should depend on the relative cost of missing a churner versus contacting a customer who would have stayed.
+
+### 7.6 Feature importance
+
+Random Forest importances are highest for `tenure`, month-to-month contract, `TotalCharges`, and the absence of tech support and online security, which is consistent with the EDA. Logistic Regression coefficients agree in direction: fiber-optic internet raises churn odds, while longer tenure, DSL and longer contracts lower them. These coefficients should be interpreted with care, since `tenure`, `MonthlyCharges` and `TotalCharges` are correlated and the "no internet service" level is repeated across six columns. The plots are saved in `figures/model/`.
+
+**Reproducibility note:** results were produced with scikit-learn 1.9.1 and `random_state=42`; other versions may give slightly different values. Running `python model.py` regenerates the results table in `data/model/model_results.csv` and the figures.
 
 ## 8. Unsupervised learning: customer segmentation
 
@@ -175,6 +212,22 @@ Cluster 1 has the highest churn rate (45.93%) and the lowest average tenure (app
 
 These profiles help describe the groups, but they do not show that any characteristic causes churn. K-Means cluster numbers are arbitrary labels.
 
+### 8.2 Choosing the number of clusters
+
+The number of clusters was compared for k = 2 to 8 using inertia and the silhouette score (`kmeans_k_selection.py`).
+
+| k | Inertia | Silhouette |
+|---:|---:|---:|
+| 2 | 88,608 | 0.199 |
+| 3 | 74,888 | 0.203 |
+| **4** | 66,644 | **0.223** |
+| 5 | 62,357 | 0.209 |
+| 6 | 59,551 | 0.190 |
+| 7 | 57,046 | 0.168 |
+| 8 | 55,104 | 0.159 |
+
+The silhouette score is highest at k=4, so four clusters are used. The inertia curve has no pronounced elbow. Because the silhouette score is only about 0.22, the clusters overlap considerably and are best understood as approximate customer profiles rather than well-separated groups. The plot is in `figures/k-means/k_selection.png`.
+
 ## 9. Discussion
 
 The supervised and unsupervised parts of the project answer different questions.
@@ -182,27 +235,21 @@ The supervised and unsupervised parts of the project answer different questions.
 - **Classification** learns from the known churn labels and predicts churn for customers in the test data.
 - **Clustering** groups customers without using the churn label. Churn rates are then examined to help describe the resulting groups.
 
-The classification results show that Logistic Regression and Random Forest perform similarly in this experiment. Logistic Regression is the strongest of the three on churn recall and churn F1-score, while Random Forest has a very slightly higher accuracy. Given the project's focus on identifying churn, Logistic Regression is a reasonable model to select from these results.
+The three classifiers reach similar performance (test ROC-AUC 0.83-0.84). Random Forest is marginally strongest on PR-AUC and on F1 at the chosen threshold, while Logistic Regression is nearly as good and much easier to interpret. With only 374 churners in the test set, the data does not support a claim that one of these models is clearly better. The more important practical choice is the threshold: at the default 0.5 the models miss about half of churners, whereas at about 0.31 they catch roughly three quarters at the cost of more false alarms.
 
-The clustering experiment identifies a segment with a comparatively high observed churn rate. This may help guide further investigation, but the cluster analysis is exploratory and should not be interpreted as a causal explanation.
+The model and EDA results agree: tenure, contract type, internet service type and support/security add-ons are the most informative variables. The clustering experiment identifies a segment of short-tenure, mid-to-high-charge customers with a comparatively high observed churn rate (about 46%). This may help guide further investigation, but the cluster analysis is exploratory and should not be interpreted as a causal explanation.
 
 ## 10. Limitations and future work
 
-The current results are based on one train-test split and a limited set of model configurations. Further work could include:
-
-- Cross-validation for more robust model evaluation.
-- Hyperparameter tuning using training data.
-- Threshold selection based on an explicit business objective.
-- Additional model interpretation.
-- A more systematic evaluation of the number of K-Means clusters.
-- Further investigation of the characteristics of high-churn segments.
-
-The reported metrics should be interpreted as results from this experiment, not as a guarantee of performance on future customer data.
+- Results come from one train-test split with 374 churners in the test set; repeated cross-validation or bootstrap confidence intervals would show how much of the model differences is noise.
+- The threshold maximizes F1 rather than a business cost. A cost-based threshold would require estimates of the cost of a lost customer and the cost of a retention offer.
+- Only small hyperparameter grids were searched, and other approaches (gradient boosting, class weighting, feature selection) were not compared.
+- Correlated features (`tenure`, `TotalCharges`, `MonthlyCharges`) and repeated "no internet service" levels limit the interpretation of individual coefficients.
+- K-Means clusters overlap (silhouette about 0.22), and k was chosen using two criteria only.
+- The dataset is a single snapshot from one company, so the reported metrics should be interpreted as results from this experiment, not as a guarantee of performance on future customers.
 
 ## 11. Conclusion
 
-This project demonstrates a complete introductory machine-learning workflow using a telecommunications churn dataset. It includes a configurable pandas cleaning pipeline, data validation, exploratory analysis, supervised classification, and unsupervised clustering.
+This project demonstrates a complete machine-learning workflow on a telecommunications churn dataset. It includes a configurable pandas cleaning pipeline, data validation, exploratory analysis, supervised classification with cross-validated tuning and a threshold chosen without using the test set, and unsupervised customer segmentation.
 
-The cleaning and validation stages produced a dataset with no reported missing values and all configured validation checks passing. Logistic Regression achieved the highest churn recall and F1-score among the three compared classifiers in the latest reported evaluation. K-Means provided an additional descriptive view of customer segments and their observed churn rates.
-
-Overall, the project provides a foundation for further work in predictive modeling and customer analytics.
+The cleaning stage produced a dataset with no missing values and all 27 validation checks passing; the raw dataset was already fairly clean, with only 11 blank `TotalCharges` values. Logistic Regression, a pruned Decision Tree and a tuned Random Forest performed similarly (test ROC-AUC 0.83-0.84), with Random Forest slightly ahead. Short tenure, month-to-month contracts and fiber-optic internet were the strongest indicators of churn across the EDA and the models. K-Means with four clusters gave a descriptive view of customer segments and their observed churn rates.

@@ -34,6 +34,7 @@ from validators import *;
 
 partial_dup_cols = None
 
+  
 fillable_cols = {
     "TotalCharges": lambda series: 0,
     #colNAme: s.mode().iloc[0] ?:
@@ -81,6 +82,7 @@ from validators import (
 )
 
 rules = {
+    
     "customerID": [is_not_null, is_not_empty, is_unique],
 
     "gender": [is_valid_gender],

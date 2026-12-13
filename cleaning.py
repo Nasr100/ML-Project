@@ -109,7 +109,7 @@ def cleanDataSet(df,partialDupCol=None,fillableCols=None,rejctedCols=None,dropCo
     # Normalize text
     if normalizeCols:
         for col in normalizeCols:
-            df[col] = normalize_text(df[col])
+            df[col] = normalize_text(df[col]) 
             report["Columns_Normalized"].append(col)
     # Convert dates
     if dateCols:
@@ -117,10 +117,7 @@ def cleanDataSet(df,partialDupCol=None,fillableCols=None,rejctedCols=None,dropCo
             df[col] = standardize_dates(df[col])
             report["Date_Columns_Converted"].append(col)
 
-    # Remove exact duplicates
-    before = len(df)
-    df.drop_duplicates(inplace=True)
-    report["Duplicates_Removed"] += before - len(df)
+
 
 ##################################HANDLING DUPS##################################
     # Remove exact duplicates

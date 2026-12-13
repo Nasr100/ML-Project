@@ -1,4 +1,17 @@
+"""
+Churn prediction: Logistic Regression vs Decision Tree vs Random Forest.
 
+Method (in order):
+1. Stratified 80/20 split. The test set is only used ONCE, at the very end.
+2. Hyperparameters (tree depth, forest settings) are tuned with 5-fold CV on the
+   TRAINING data only, scoring ROC-AUC.
+3. The decision threshold is chosen from out-of-fold predictions on the TRAINING
+   data (maximising F1 for the churn class), not from the test set.
+4. Final evaluation on the untouched test set at both 0.5 and the chosen threshold.
+
+Run from the project root:  python model.py
+"""
+import joblib
 import numpy as np
 import pandas as pd
 import matplotlib
@@ -45,7 +58,7 @@ preprocessor = ColumnTransformer([
     ("cat", OneHotEncoder(handle_unknown="ignore"), categorical_features),
 ])
 
-cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=RANDOM_STATE)
+cv = StratifiedKFold(n_splits=5, shuffle=True, random_state=RANDOM_STATE) #for settings tuning
 
 # ------------------------------------------------------------------ models
 # Each entry: (pipeline, param grid for tuning on the training set)
@@ -92,20 +105,23 @@ def metrics_row(y_true, prob, t):
 
 
 results, fitted, test_probs = [], {}, {}
+thresholds, cv_scores = {}, {}
 
 for name, (pipe, grid) in candidates.items():
-    # 1) tune on training data only
+    # tune on training data only
     search = GridSearchCV(pipe, grid, cv=cv, scoring="roc_auc", n_jobs=-1)
     search.fit(X_train, y_train)
     best = search.best_estimator_
     fitted[name] = best
+    cv_scores[name] = search.best_score_
 
-    # 2) choose threshold from out-of-fold TRAIN probabilities
+    # choose threshold from TRAIN probabilities
     oof_prob = cross_val_predict(best, X_train, y_train, cv=cv,
                                  method="predict_proba")[:, 1]
     t_star = best_f1_threshold(y_train, oof_prob)
+    thresholds[name] = t_star
 
-    # 3) single, final look at the test set
+    # single, final look at the test set
     prob = best.predict_proba(X_test)[:, 1]
     test_probs[name] = prob
 
@@ -137,6 +153,19 @@ print(summary.round(3).to_string(index=False))
 Path("data/model").mkdir(parents=True, exist_ok=True)
 Path("figures/model").mkdir(parents=True, exist_ok=True)
 summary.to_csv("data/model/model_results.csv", index=False)
+
+
+# ------------------------------------------------------------------ save model
+# The model to deploy is chosen by cross-validated AUC on the TRAINING data,
+# so the test set still plays no role in selection.
+chosen = max(cv_scores, key=cv_scores.get)
+Path("models").mkdir(exist_ok=True)
+joblib.dump(
+    {"pipeline": fitted[chosen], "threshold": thresholds[chosen], "name": chosen,
+     "features": categorical_features + numerical_features},
+    "models/churn_model.joblib",
+)
+print(f"\nSaved '{chosen}' (threshold {thresholds[chosen]:.2f}) to models/churn_model.joblib")
 
 # ------------------------------------------------------------------ figures
 # ROC and precision-recall curves (threshold-independent comparison)

@@ -67,6 +67,9 @@ cleaned_df.to_csv("data/cleaned.csv", index=False)
 # Save validation report
 validation_report.to_csv("data/validation/validation_report.csv", index=False)
 
+
+
+
 target_report = analyzeTarget(cleaned_df)#how many left and how many stayed 
 target_report.to_csv("data/EDA/target_distribution.csv")
 

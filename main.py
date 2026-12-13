@@ -65,28 +65,27 @@ print(validation_report)
 cleaned_df.to_csv("data/cleaned.csv", index=False)
 
 # Save validation report
-validation_report.to_csv("data/validation_report.csv", index=False)
+validation_report.to_csv("data/validation/validation_report.csv", index=False)
 
-target_report = analyzeTarget(cleaned_df)
+target_report = analyzeTarget(cleaned_df)#how many left and how many stayed 
+target_report.to_csv("data/EDA/target_distribution.csv")
 
-target_report.to_csv("data/target_distribution.csv")
+after_summary, after_columns = generateInspectionReport(cleaned_df)#report after handling
 
-after_summary, after_columns = generateInspectionReport(cleaned_df)
-
-after_summary.to_csv("data/inspection_after_summary.csv", index=False)
-after_columns.to_csv("data/inspection_after_columns.csv")
-
+after_summary.to_csv("data/inspection/inspection_after_summary.csv", index=False)
+after_columns.to_csv("data/inspection/inspection_after_columns.csv")
 
 
 
-for feature in categorical_features:
+
+for feature in categorical_features: #report for categrical features (feature vs CHURN)
     report = analyzeCategoricalFeature(cleaned_df, feature)
-    report.to_csv(f"data/{feature}_churn_report.csv")
+    report.to_csv(f"data/EDA/categorical/{feature}_churn_report.csv")
 
 
-for feature in numerical_features:
+for feature in numerical_features:#report for numerical features (feature vs CHURN)
     report = analyzeNumericalFeature(cleaned_df, feature)
-    report.to_csv(f"data/{feature}_churn_report.csv")
+    report.to_csv(f"data/EDA/numerical/{feature}_churn_report.csv")
 
 
 # cleaning checks

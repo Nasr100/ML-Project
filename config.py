@@ -143,3 +143,20 @@ numerical_features = [
     "MonthlyCharges",
     "TotalCharges"
 ]
+
+
+
+#mapping for MODEL
+binary_mapping = {
+    "Yes": 1,
+    "No": 0
+}
+
+binary_columns = [
+    "Partner",
+    "Dependents",
+    "PhoneService",
+    "PaperlessBilling",
+    "gender"
+]
+

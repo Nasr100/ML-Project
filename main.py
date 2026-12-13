@@ -1,9 +1,14 @@
 import pandas as pd;
 from pathlib import Path;
-from inspection import DataSetInspection;
+from inspection import generateInspectionReport;
 from cleaning import cleanDataSet;
 from utility import mode_fill;
+from config import *;
+from eda import analyzeTarget,analyzeCategoricalFeature,analyzeNumericalFeature;
+from validation import validateDataSet;
+from validators import *;
 import numpy as np;
+
 
 
 def loadFile(filePath=None) -> pd.DataFrame : #return a dataFrame
@@ -22,26 +27,79 @@ def loadFile(filePath=None) -> pd.DataFrame : #return a dataFrame
 
 df = loadFile("data/RAW.csv")
 
-#mean,median,mode
-# Fill missing values using mode
-fillCols = {
-    "MeetTown": mode_fill,
-    # "MeetState": mode_fill
-}
 
-
-
-DataSetInspection(df)
-
-df = cleanDataSet(
-    df,
-    fillableCols=fillCols,
-    rejctedCols=["MeetState"],
-    dropCols=["MeetPath"],
-    partialDupCol=["Federation", "Date", "MeetName"]
+# Convert TotalCharges to numeric.
+# Blank strings become NaN, which the cleaning function can fill.
+df["TotalCharges"] = pd.to_numeric(
+    df["TotalCharges"].astype("string").str.strip().replace("", pd.NA),
+    errors="coerce"
 )
 
-print(df.isnull().sum())
-print(df.duplicated(subset=["Federation", "Date", "MeetName"]).sum())
-print("MeetPath" in df.columns)
-df.to_csv('data/clean.csv')
+before_summary, before_columns = generateInspectionReport(df)
+
+before_summary.to_csv("data/inspection/inspection_before_summary.csv", index=False)
+before_columns.to_csv("data/inspection/inspection_before_columns.csv")
+
+
+# Clean
+cleaned_df, cleaning_report = cleanDataSet(
+    df,
+    partialDupCol=partial_dup_cols,
+    fillableCols=fillable_cols,
+    rejctedCols=rejected_cols,
+    dropCols=drop_cols,
+    standardizeCols=standardize_cols,
+    normalizeCols=normalize_cols,
+    dateCols=date_cols
+)
+
+
+cleaning_report.to_csv(
+    "data/cleaning/cleaning_report.csv",
+    index=False
+)
+validation_report = validateDataSet(cleaned_df, rules)
+
+print(validation_report)
+# Save cleaned dataset
+cleaned_df.to_csv("data/cleaned.csv", index=False)
+
+# Save validation report
+validation_report.to_csv("data/validation_report.csv", index=False)
+
+target_report = analyzeTarget(cleaned_df)
+
+target_report.to_csv("data/target_distribution.csv")
+
+after_summary, after_columns = generateInspectionReport(cleaned_df)
+
+after_summary.to_csv("data/inspection_after_summary.csv", index=False)
+after_columns.to_csv("data/inspection_after_columns.csv")
+
+
+
+
+for feature in categorical_features:
+    report = analyzeCategoricalFeature(cleaned_df, feature)
+    report.to_csv(f"data/{feature}_churn_report.csv")
+
+
+for feature in numerical_features:
+    report = analyzeNumericalFeature(cleaned_df, feature)
+    report.to_csv(f"data/{feature}_churn_report.csv")
+
+
+# cleaning checks
+print("Shape:", cleaned_df.shape)
+print("Duplicates:", cleaned_df.duplicated().sum())
+print("Missing values:")
+print(cleaned_df.isnull().sum())
+
+# Validation checks
+print("All validation rules passed:",
+      validation_report["Passed"].all())
+
+# Show failed rules, if any
+print(validation_report[
+    validation_report["Passed"] == False
+])

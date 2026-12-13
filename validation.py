@@ -1,9 +1,5 @@
 import pandas as pd
 
-
-
-
-
 def validateDataSet(df,ruleSet=None):
     if ruleSet is None :
         return pd.DataFrame()
@@ -29,6 +25,6 @@ def validateDataSet(df,ruleSet=None):
                 "Passed": result.all()
             })
                 
-    report_df = pd.DataFrame(validation_report) 
+    report_df = pd.DataFrame(validation_report)
 
     return report_df

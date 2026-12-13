@@ -2,6 +2,7 @@
 
 
 import pandas as pd
+from standardization import *;
 
 def validateInputs(df, partialDupCol, fillableCols, rejctedCols, dropCols):
 
@@ -53,31 +54,85 @@ def validateInputs(df, partialDupCol, fillableCols, rejctedCols, dropCols):
 #partialDupCols : array of columns selected for partial duplication
 #rejctedCols : array of columns where missing values should cause row deletion.
 #fillableCols : dictionnay key=colName,value:how im gonna fill it (mean,median,mode,...)
-def cleanDataSet(df,partialDupCol=None,fillableCols=None,rejctedCols=None,dropCols=None): 
+def cleanDataSet(df,partialDupCol=None,fillableCols=None,rejctedCols=None,dropCols=None,standardizeCols=None,normalizeCols=None,dateCols=None): 
     validateInputs(df, partialDupCol, fillableCols, rejctedCols, dropCols)
+    
+    report = {
+        "Rows_Before": len(df),
+        "Rows_After": 0,
+        "Rows_Dropped": 0,
+        "Duplicates_Removed": 0,
+        "Missing_Values_Filled": 0,
+        "Columns_Dropped": [],
+        "Columns_Standardized": [],
+        "Columns_Normalized": [],
+        "Date_Columns_Converted": []
+    }
+
+    df = df.copy()
+
 
     if dropCols is not None :
-        df = df.drop(columns=dropCols)
+        existing = [col for col in dropCols if col in df.columns]
+        df.drop(columns=existing, inplace=True)
+        report["Columns_Dropped"] = existing
 
 
-    if rejctedCols is not None:
-        df = df.dropna(subset=rejctedCols) #delete unwanted rows
+
+    # Drop rows with missing values in rejected columns
+    if rejctedCols:
+        before = len(df)
+        df.dropna(subset=rejctedCols, inplace=True)
+        report["Rows_Dropped"] += before - len(df)
 
 
     ###############################Handling NULL VALUES#########################
     
-    if fillableCols is not None:
-        for col, func in fillableCols.items():
-            fill_value = func(df[col])
-            df[col] = df[col].fillna(fill_value)
+    # Fill missing values
+    if fillableCols:
+        for col, strategy in fillableCols.items():
+            before = df[col].isna().sum()
+
+            df[col] = df[col].fillna(strategy(df[col]))
+
+            after = df[col].isna().sum()
+            report["Missing_Values_Filled"] += before - after
+
+
+##################################NORMALIZATION##############################################
+
+    # Standardize categories
+    if standardizeCols:
+        for col, mapping in standardizeCols.items():
+            df[col] = standardize_categories(df[col], mapping)
+            report["Columns_Standardized"].append(col)
+    # Normalize text
+    if normalizeCols:
+        for col in normalizeCols:
+            df[col] = normalize_text(df[col])
+            report["Columns_Normalized"].append(col)
+    # Convert dates
+    if dateCols:
+        for col in dateCols:
+            df[col] = standardize_dates(df[col])
+            report["Date_Columns_Converted"].append(col)
+
+    # Remove exact duplicates
+    before = len(df)
+    df.drop_duplicates(inplace=True)
+    report["Duplicates_Removed"] += before - len(df)
 
 ##################################HANDLING DUPS##################################
-    df_exact_dups = df[df.duplicated()] #get exact dups
-    df = df.drop_duplicates() # delete exact dups
-    if partialDupCol is not None :
-        df_partial_dups = df[df.duplicated(subset=partialDupCol)]#get partial dups
-        df = df.drop_duplicates(subset=partialDupCol)# delete partial dups
+    # Remove exact duplicates
+    before = len(df)
+    df.drop_duplicates(inplace=True)
+    report["Duplicates_Removed"] += before - len(df)
+    # Remove partial duplicates
+    if partialDupCol:
+        before = len(df)
+        df.drop_duplicates(subset=partialDupCol, inplace=True)
+        report["Duplicates_Removed"] += before - len(df)
 
-   
-    return df
+    report["Rows_After"] = len(df)
 
+    return df, pd.DataFrame([report])

@@ -2,25 +2,20 @@ import pandas as pd;
 import numpy as np;
 from validation import validateDataSet
 from validators import *;
+from standardization import *;
 
-test_df = pd.DataFrame({
-    "City": ["Agadir", np.nan,"Rabat"],
-    "Age": [4, -2, 90],
-    "Rating": [6, 2, 5]
-})
-rules = {
-    "Age": [
-        is_numeric,
-        is_integer,
-        is_positive
-    ],
-    "Rating": [
-        lambda s: is_between(s, 0, 5)
-    ],
-    "City": [
-        is_not_null,
-        is_not_empty
+import pandas as pd
+
+df = pd.DataFrame({
+    "Date": [
+        "2025-12-31",
+        "2024-05-20",
+        "invalid_date",
+        None
     ]
-}
-df = validateDataSet(test_df,ruleSet=rules)
-print(df)
+})
+
+result = standardize_dates(df["Date"])
+
+print(result)
+print(result.dtype)

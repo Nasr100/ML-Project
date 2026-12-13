@@ -90,3 +90,86 @@ Don't jump into ML yet. Finish and test your data pipeline first.
 Then we can build a separate ML module using Scikit-learn.
 
 That gives you a much stronger academic project: a reusable data preparation tool followed by an actual machine-learning application.
+
+
+
+Here's what each parameter controls:
+Parameter	Purpose
+df	Dataset to clean
+partialDupCol	Columns used to detect partial duplicates
+fillableCols	Missing-value filling strategies
+rejctedCols	Columns where missing values cause row deletion
+dropCols	Columns to remove
+standardizeCols	Dictionary mappings for categorical values
+normalizeCols	Columns where text normalization is applied
+dateCols	Columns to convert to datetime
+
+
+
+
+
+
+
+
+
+You've covered:
+Feature	Status
+Dataset inspection	Done
+Exact duplicate removal	Done
+Partial duplicate removal	Done
+Missing-value handling	Done
+Column removal	Done
+Input validation	Done
+Data validation rules	Done
+Categorical standardization	Done
+Text normalization	Done
+Date conversion	Done
+Column-name normalization	Done
+
+
+
+
+
+
+
+
+
+
+
+Your project workflow
+I'd organize the academic project into these stages:
+1. Dataset selection
+   
+   Choose a dataset and understand its columns, features, and target variable.
+2. Data inspection
+   
+   Understand missing values, duplicates, data types, distributions, and inconsistencies.
+3. Data cleaning
+   
+   Use your Python module to handle missing values, duplicates, types, standardization, and normalization.
+4. Data validation
+   
+   Check that the cleaned dataset satisfies your rules.
+5. ML preprocessing
+   
+   Use scikit-learn for encoding categorical features, scaling numerical features, and imputing remaining missing values when appropriate.
+6. Model training
+   
+   Train an algorithm such as Linear Regression, Decision Tree, Random Forest, or another suitable model.
+7. Evaluation
+   
+   Evaluate the model using appropriate metrics.
+
+
+
+
+   What makes your project academically interesting?
+You can demonstrate:
+- Modular Python programming.
+- Data quality analysis.
+- Missing-value treatment strategies.
+- Duplicate detection.
+- Data standardization.
+- Validation rules and error handling.
+- Practical machine-learning implementation.
+- Model evaluation and interpretation.

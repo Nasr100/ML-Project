@@ -1,22 +1,34 @@
+import pandas as pd
 
 
-def DataSetInspection(df,head=10,tail=10) :
-    print("===================HEAD====================")
-    print(df.head(head))
-    print("===================TAIL====================")
-    print(df.tail(tail))
-    print("===================INFO====================")
-    df.info()
-    print("===================Describe====================")
-    print(df.describe())
-    print("=======================COLUMNS NAME====================")
-    print(list(df.columns))
-    print("==========================Number of Duplicates=====================")
-    print(df.duplicated().sum())
-    print("==========================Duplicated ROWS=====================")
-    print(df[df.duplicated()])
-    print("==========================Sum of Missing Values=====================")
-    print(df.isna().sum())
-    print("==========================Missing Values ROWS=====================")
-    print(df[df.isnull().any(axis = 1)])
+def generateInspectionReport(df):
 
+    report = {
+        "Rows": len(df),
+        "Columns": len(df.columns),
+        "Duplicate_Rows": df.duplicated().sum(),
+        "Total_Missing_Values": df.isna().sum().sum(),
+        "Total_Empty_Strings": 0,
+    }
+
+    # Count empty strings
+    text_cols = df.select_dtypes(include=["object", "string"])
+
+    report["Total_Empty_Strings"] = (
+        text_cols.apply(
+            lambda col: col.astype("string").str.strip().eq("").sum()
+        ).sum()
+    )
+
+    # Per-column information
+    column_report = pd.DataFrame({
+        "Data_Type": df.dtypes.astype(str),
+        "Non_Null_Count": df.notna().sum(),
+        "Missing_Count": df.isna().sum(),
+        "Missing_Percentage": (df.isna().mean() * 100).round(2),
+        "Unique_Values": df.nunique()
+    })
+
+    summary_report = pd.DataFrame([report])
+
+    return summary_report, column_report
